@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "simtool"
+version = "0.1.0"
+description = "Discrete-event simulator that drives vLLM's real v1 scheduling-policy code (FCFS / priority / program-aware PLAS) with simulated time."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+# Runtime dependencies are stdlib only, EXCEPT vLLM. vLLM is intentionally NOT
+# listed here: this tool requires a PATCHED vLLM fork (see patches/) that adds
+# the program-aware PLAS "autellix" scheduling policy. A plain `pip install vllm`
+# from PyPI would install the UNPATCHED upstream package, and the policy adapter
+# would fail to import `vllm.v1.core.sched.autellix_policy`. Install vLLM
+# separately from a checkout with patches/0001-autellix-plas-scheduler.patch
+# applied. See README.md / patches/README.md.
+dependencies = []
+
+[project.optional-dependencies]
+# Test deps. The simulator's own code is importable with just pytest + a patched
+# vLLM; some tests additionally require non-redistributable benchmark data and
+# skip without it (see tests/ for the env vars that enable them).
+test = ["pytest>=7.0"]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# Ship the calibration JSONs inside the package.
+simtool = ["calibration/*.json"]

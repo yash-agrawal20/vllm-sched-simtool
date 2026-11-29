@@ -1,0 +1,37 @@
+{
+  "_comment_decode_only": "DECODE-ONLY model. Decode fit from pooled real Qwen2.5-7B-Instruct FCFS arrival-rate sweeps (qwen7b_tp1_calibrate / qwen7b_tp2_calibrate, seqs8_tok256), decode=(latency_s-ttft_s)~output_len via fit_decode_tp. Prefill is a deliberate zero placeholder (see prefill_by_max_num_tokens sources) because every tested rate was queueing-dominated.",
+  "_comment_model": "Timing calibration for Qwen2.5-7B-Instruct SPECIFICALLY. Kept SEPARATE from the default benchmarks/simtool/timing_calibration.json, which implicitly means Llama-3.2-1B-Instruct throughout and has NO model dimension in its key space. Adding Qwen keys there would silently collide with the Llama-1B entries (both want 'seqs8_tok256'). Pass this file via CalibratedTimingFn(..., calibration_path=<this file>). See Thesis/Claude MD Files/tool_log.md 2026-11-13 entry (model-identity collision avoidance).",
+  "prefill_by_max_num_tokens": {
+    "256": {
+      "n": 0,
+      "prefill_intercept": 0,
+      "prefill_r2": 0,
+      "prefill_slope": 0,
+      "source": "DELIBERATE ZERO PLACEHOLDER, not a fit. Every tested arrival rate for this model/TP combo was queueing-dominated (>=83.5% SLO violations at the lowest rate; mean TTFT 211s at TP1, 115s at TP2), so ttft_s~prompt_len returned R2~=0.0000 -- pure queueing, not prefill compute. A genuine zero-concurrency prefill-isolation sweep for Qwen2.5-7B-Instruct at this TP has NOT been run. prefill_slope=0, prefill_intercept=0 so the decode-only model carries all signal. See Thesis/Claude MD Files/tool_log.md 2026-11-13 entry.",
+      "tp_size": 1
+    },
+    "256_tp2": {
+      "n": 0,
+      "prefill_intercept": 0,
+      "prefill_r2": 0,
+      "prefill_slope": 0,
+      "source": "DELIBERATE ZERO PLACEHOLDER, not a fit. Every tested arrival rate for this model/TP combo was queueing-dominated (>=83.5% SLO violations at the lowest rate; mean TTFT 211s at TP1, 115s at TP2), so ttft_s~prompt_len returned R2~=0.0000 -- pure queueing, not prefill compute. A genuine zero-concurrency prefill-isolation sweep for Qwen2.5-7B-Instruct at this TP has NOT been run. prefill_slope=0, prefill_intercept=0 so the decode-only model carries all signal. See Thesis/Claude MD Files/tool_log.md 2026-11-13 entry.",
+      "tp_size": 2
+    }
+  },
+  "seqs8_tok256": {
+    "decode_intercept": -0.013724772357230353,
+    "decode_r2": 0.5975370286204786,
+    "decode_slope": 0.013242299280730882,
+    "n": 191968,
+    "source": "pooled real Qwen2.5-7B-Instruct TP=1 FCFS decode over qwen7b_tp1_calibrate/seqs8_tok256/fcfs_rate{4,5,6,7,8,10,12,14}.json, decode=(latency_s-ttft_s)~output_len joined to trace_lats_high_rate{N}.jsonl. Computed via fit_timing_model.ols_with_intercept (fit_decode_tp's own OLS core; fit_decode_tp refuses tp_size=1 by design, label-independent numbers verified identical)."
+  },
+  "seqs8_tok256_tp2": {
+    "decode_intercept": -0.009850804990728435,
+    "decode_r2": 0.7797259506565352,
+    "decode_slope": 0.00989337984927533,
+    "n": 191968,
+    "source": "pooled real Qwen2.5-7B-Instruct TP=2 FCFS decode over qwen7b_tp2_calibrate/seqs8_tok256/fcfs_rate{6,7,8,9,10,12,14,16}.json, decode=(latency_s-ttft_s)~output_len joined to trace_lats_high_rate{N}.jsonl. Computed via fit_timing_model.fit_decode_tp.",
+    "tp_size": 2
+  }
+}

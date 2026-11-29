@@ -1,0 +1,90 @@
+{
+  "_comment_decode_fields_fcfs": "The per-(seqs,tok) 'decode_slope'/'decode_intercept'/'decode_r2' fields below were fit from FCFS runs (the lats_resource_pressure_calibration grid). They are the DEFAULT decode fit used by CalibratedTimingFn when no policy-specific fit matches. A policy-specific decode fit now lives under 'decode_by_policy' (currently only autellix/seqs8_tok256, fit from real PLAS runs); CalibratedTimingFn(policy=...) prefers that when present and falls back to these FCFS fields otherwise.",
+  "_comment_tp_aware_keys": "Tensor-parallel (tp_size) support: CalibratedTimingFn(tp_size=N) with N!=1 looks up decode keys 'seqs{S}_tok{T}_tp{N}' (default table and decode_by_policy) and prefill keys '{T}_tp{N}'. tp_size=1 uses today's unprefixed keys unchanged (zero regression). NO '_tp{N}' keys exist yet: all data here is single-GPU (tp_size=1, Llama-3.2-1B). A tp_size!=1 request raises ValueError rather than falling back to these tp=1 numbers. Real TP coefficients land only after hardware calibration (scaffolding added 2026-11-12). Do not fabricate _tp{N} entries.",
+  "_comment_prefill_fields_superseded": "The per-(seqs,tok) 'prefill_slope'/'prefill_intercept'/'prefill_r2' fields below are SUPERSEDED and UNUSED by CalibratedTimingFn.__call__. They come from the original 6-config LATS-only grid, fit from contended data (prefill_r2 ~= 0 for all six -- ttft was dominated by queueing, not prefill compute). Use 'prefill_by_max_num_tokens' instead (clean, zero-queueing profiling data, keyed by max_num_tokens only). See Thesis/Claude MD Files/tool_log.md 2026-10-11 entries.",
+  "decode_by_policy": {
+    "autellix": {
+      "seqs8_tok256": {
+        "decode_intercept": -0.0149113856147709,
+        "decode_r2": 0.8772933285748614,
+        "decode_slope": 0.004005031994546477,
+        "n": 123925,
+        "source": "pooled real-PLAS decode over 5 trials each of benchmarks/results/lats_plas_seqs8_tok256_v2_openloop/plas.trial*.json and benchmarks/results/sharegpt_plas_seqs8_tok256_v2_openloop/plas.trial*.json, decode=(latency_s-ttft_s)~output_len. No artifact exclusion needed (n_negative_decode=0, n_dropped_unjoined=0)."
+      }
+    }
+  },
+  "prefill_by_max_num_tokens": {
+    "1024": {
+      "n": 42,
+      "prefill_intercept": 0.008301849529521989,
+      "prefill_r2": 0.23788747885606254,
+      "prefill_slope": 9.918661810529158e-06,
+      "prompt_len_max": 896,
+      "prompt_len_min": 32,
+      "source": "benchmarks/results/prefill_profile_tok1024/fcfs.json (zero-queueing, ttft_s>0.1 artifacts excluded)"
+    },
+    "256": {
+      "n": 42,
+      "prefill_intercept": 0.010805675642691992,
+      "prefill_r2": 0.7923033661769023,
+      "prefill_slope": 4.736654547082481e-06,
+      "prompt_len_max": 896,
+      "prompt_len_min": 32,
+      "source": "benchmarks/results/prefill_profile_tok256/fcfs.json (zero-queueing, ttft_s>0.1 artifacts excluded)"
+    }
+  },
+  "seqs16_tok512": {
+    "decode_intercept": -0.002140735970823815,
+    "decode_r2": 0.4255136282805744,
+    "decode_slope": 0.00408126643379975,
+    "n": 23996,
+    "prefill_intercept": 0.9019746664245959,
+    "prefill_r2": 6.25097104778316e-06,
+    "prefill_slope": -3.7033514249586833e-06
+  },
+  "seqs32_tok1024": {
+    "decode_intercept": -0.0024874720932417937,
+    "decode_r2": 0.7168820574144236,
+    "decode_slope": 0.004501019926147889,
+    "n": 23996,
+    "prefill_intercept": 0.3383227260489735,
+    "prefill_r2": 2.2999804801582258e-05,
+    "prefill_slope": -3.3352569548538914e-06
+  },
+  "seqs32_tok256": {
+    "decode_intercept": -0.0034366192071734747,
+    "decode_r2": 0.9150019402292009,
+    "decode_slope": 0.00450079641174009,
+    "n": 23996,
+    "prefill_intercept": 0.33667668366826964,
+    "prefill_r2": 3.963825730868287e-06,
+    "prefill_slope": -1.2467364030483752e-06
+  },
+  "seqs8_tok1024": {
+    "decode_intercept": -0.005630037283521794,
+    "decode_r2": 0.4887030777831374,
+    "decode_slope": 0.0038741153266075375,
+    "n": 23996,
+    "prefill_intercept": 1.949574018866687,
+    "prefill_r2": 8.909893361375154e-05,
+    "prefill_slope": 1.6723958158816942e-05
+  },
+  "seqs8_tok256": {
+    "decode_intercept": -0.006721523999260515,
+    "decode_r2": 0.352453762506331,
+    "decode_slope": 0.0038963755975756644,
+    "n": 23996,
+    "prefill_intercept": 1.9659202519619117,
+    "prefill_r2": 1.4326635961348089e-05,
+    "prefill_slope": -9.455001656244142e-06
+  },
+  "seqs8_tok512": {
+    "decode_intercept": -0.003428207668047578,
+    "decode_r2": 0.5825645382279243,
+    "decode_slope": 0.003832466895278842,
+    "n": 23996,
+    "prefill_intercept": 1.9466900009165253,
+    "prefill_r2": 6.662671079837867e-05,
+    "prefill_slope": 1.3120071331779963e-05
+  }
+}

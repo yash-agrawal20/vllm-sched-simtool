@@ -1,0 +1,847 @@
+Subject: [PATCH] Add program-aware (PLAS) admission scheduling to vLLM v1
+
+This patch adds a program-aware / least-attained-service (PLAS) admission
+scheduling policy ("autellix") to vLLM's v1 scheduler, used by the
+vllm-sched-simtool discrete-event simulator to drive vLLM's real scheduling
+policy code with simulated time.
+
+It touches exactly three files, relative to the pinned base commit:
+
+    fecae12cd7deb969dcbba37fda9d2d234697a944  (vLLM 0.11.2.dev375)
+
+  * vllm/config/scheduler.py            (modified) -- policy literal +
+                                          AutellixPolicyConfig
+  * vllm/v1/core/sched/request_queue.py (modified) -- SchedulingPolicy.AUTELLIX,
+                                          queue factory wiring
+  * vllm/v1/core/sched/autellix_policy.py (new)    -- ProgramState,
+                                          AutellixCallState, AutellixRequestQueue
+
+Apply against a fresh checkout of that exact commit with either:
+
+    git apply patches/0001-autellix-plas-scheduler.patch
+    patch -p1 < patches/0001-autellix-plas-scheduler.patch
+
+NOTE: full in-engine integration (wiring the queue into the live
+vllm/v1/core/sched/scheduler.py request loop) is intentionally NOT part of this
+patch; the simulator drives the RequestQueue classes directly. See
+patches/README.md.
+---
+diff --git a/vllm/config/scheduler.py b/vllm/config/scheduler.py
+index ff1ac0e18f..a02b622762 100644
+--- a/vllm/config/scheduler.py
++++ b/vllm/config/scheduler.py
+@@ -5,7 +5,7 @@ from collections.abc import Callable
+ from dataclasses import InitVar
+ from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
+ 
+-from pydantic import Field, field_validator
++from pydantic import Field, ValidationInfo, field_validator
+ from pydantic.dataclasses import dataclass
+ from typing_extensions import Self
+ 
+@@ -20,7 +20,104 @@ if TYPE_CHECKING:
+ logger = init_logger(__name__)
+ 
+ RunnerType = Literal["generate", "pooling", "draft"]
+-SchedulerPolicy = Literal["fcfs", "priority"]
++SchedulerPolicy = Literal["fcfs", "priority", "autellix", "autellix_hybrid"]
++
++
++@config
++@dataclass
++class AutellixPolicyConfig:
++    """Tunable parameters for the Autellix policy."""
++
++    admission_mode: Literal["legacy", "plas"] = "legacy"
++    """Waiting-queue admission ordering.
++    - "legacy" (default) keeps the historical two-class prefill FIFO plus the
++      decode MLFQ; earlier results are reproducible.
++    - "plas" orders fresh (waiting) requests by their program's attained
++      service so far (least-attained-service first), evaluated dynamically at
++      dispatch time, per the Autellix paper (arXiv 2502.13965)."""
++
++    short_prefill_token_threshold: int = Field(default=512, ge=0)
++    """Prompts shorter than this stay in the fast prefill lane."""
++
++    prefill_decode_ratio: int = Field(default=2, ge=1)
++    """How many prefills can be pulled for each decode admission."""
++
++    program_id_delimiter: str = Field(default="-", min_length=1)
++    """Delimiter used to derive a program id from request_id."""
++
++    decode_quanta: tuple[int, ...] = Field(default=(16, 32, 64, 128))
++    """Quantum sizes (in tokens) for each decode level (Q0..QN)."""
++
++    service_thresholds: tuple[int, ...] = Field(default=(512, 2048, 8192))
++    """Program-service cutoffs used to choose the initial decode level."""
++
++    starvation_ratio_beta: float = Field(default=1.5)
++    """Minimum wait/service ratio that triggers starvation promotion.
++    A value <= 0 disables the ratio-based starvation trigger (needed for a
++    pure-PLAS, no-guard configuration)."""
++
++    size_aware_enabled: bool = Field(default=False)
++    """If True, apply size-aware admission boosts on first decode enqueue."""
++
++    expected_tokens_source: Literal[
++        "extra_args_or_max_tokens", "extra_args", "max_tokens"
++    ] = "extra_args_or_max_tokens"
++    """Where to read estimated output tokens for size-aware admission."""
++
++    short_remaining_threshold: int = Field(default=96, ge=1)
++    """Remaining-token threshold for the strongest admission boost."""
++
++    medium_remaining_threshold: int = Field(default=384, ge=1)
++    """Remaining-token threshold for a moderate admission boost."""
++
++    small_request_boost_levels: int = Field(default=2, ge=0)
++    """Admission-level boost when remaining decode tokens are short."""
++
++    medium_request_boost_levels: int = Field(default=1, ge=0)
++    """Admission-level boost when remaining decode tokens are medium."""
++
++    starvation_max_wait_seconds: float = Field(default=2.0)
++    """Absolute max wait before forced starvation rescue regardless of ratio.
++    A value <= 0 disables the time-based starvation trigger (needed for a
++    pure-PLAS, no-guard configuration)."""
++
++    @field_validator("decode_quanta")
++    @classmethod
++    def _validate_quanta(cls, value: tuple[int, ...]) -> tuple[int, ...]:
++        if not value:
++            raise ValueError("decode_quanta must contain at least one entry")
++        if any(v <= 0 for v in value):
++            raise ValueError("decode_quanta values must be positive")
++        return value
++
++    @field_validator("service_thresholds")
++    @classmethod
++    def _validate_thresholds(cls, value: tuple[int, ...]) -> tuple[int, ...]:
++        if any(v < 0 for v in value):
++            raise ValueError("service_thresholds must be non-negative")
++        if list(value) != sorted(value):
++            raise ValueError("service_thresholds must be sorted in ascending order")
++        return value
++
++    @field_validator("medium_remaining_threshold")
++    @classmethod
++    def _validate_remaining_thresholds(
++        cls,
++        value: int,
++        info: ValidationInfo,
++    ) -> int:
++        short_threshold = info.data.get("short_remaining_threshold")
++        if short_threshold is not None and value < short_threshold:
++            raise ValueError(
++                "medium_remaining_threshold must be >= short_remaining_threshold"
++            )
++        return value
++
++    def __post_init__(self) -> None:
++        if len(self.service_thresholds) > len(self.decode_quanta) - 1:
++            raise ValueError(
++                "service_thresholds can have at most len(decode_quanta) - 1 entries"
++            )
+ 
+ 
+ @config
+@@ -105,7 +202,10 @@ class SchedulerConfig:
+     - "fcfs" means first come first served, i.e. requests are handled in order
+     of arrival.\n
+     - "priority" means requests are handled based on given priority (lower
+-    value means earlier handling) and time of arrival deciding any ties)."""
++    value means earlier handling) and time of arrival deciding any ties).\n
++    - "autellix" uses the baseline Autellix program-aware multi-level policy.\n
++    - "autellix_hybrid" adds size-aware decode admission with starvation-safe
++    fairness guards on top of Autellix."""
+ 
+     disable_chunked_mm_input: bool = False
+     """If set to true and chunked prefill is enabled, we do not want to
+@@ -141,6 +241,9 @@ class SchedulerConfig:
+     while a larger value (e.g., 10) reduces host overhead and may increase throughput
+     by batching multiple tokens before sending."""
+ 
++    autellix_config: AutellixPolicyConfig = Field(default_factory=AutellixPolicyConfig)
++    """Autellix-specific knobs (used when policy == "autellix")."""
++
+     def get_scheduler_cls(self) -> type["SchedulerInterface"]:
+         if self.scheduler_cls is None:
+             if self.async_scheduling:
+diff --git a/vllm/v1/core/sched/request_queue.py b/vllm/v1/core/sched/request_queue.py
+index 7bc1010db2..970dd5b370 100644
+--- a/vllm/v1/core/sched/request_queue.py
++++ b/vllm/v1/core/sched/request_queue.py
+@@ -2,11 +2,13 @@
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+ 
+ import heapq
++import itertools
+ from abc import ABC, abstractmethod
+ from collections import deque
+ from collections.abc import Iterable, Iterator
+ from enum import Enum
+ 
++from vllm.config.scheduler import AutellixPolicyConfig
+ from vllm.v1.request import Request
+ 
+ 
+@@ -15,6 +17,8 @@ class SchedulingPolicy(Enum):
+ 
+     FCFS = "fcfs"
+     PRIORITY = "priority"
++    AUTELLIX = "autellix"
++    AUTELLIX_HYBRID = "autellix_hybrid"
+ 
+ 
+ class RequestQueue(ABC):
+@@ -139,28 +143,35 @@ class PriorityRequestQueue(RequestQueue):
+ 
+     Requests with a smaller value of `priority` are processed first.
+     If multiple requests have the same priority, the one with the earlier
+-    `arrival_time` is processed first.
++    `arrival_time` is processed first. If both `priority` and `arrival_time`
++    are equal, the one that was inserted earlier is processed first (a stable,
++    monotonic tie-breaker that also prevents heap comparisons from ever falling
++    through to the `Request` objects, which define no ordering).
+     """
+ 
+     def __init__(self) -> None:
+-        self._heap: list[tuple[int, float, Request]] = []
++        self._heap: list[tuple[int, float, int, Request]] = []
++        self._counter = itertools.count()
+ 
+     def add_request(self, request: Request) -> None:
+         """Add a request to the queue according to priority policy."""
+-        heapq.heappush(self._heap, (request.priority, request.arrival_time, request))
++        heapq.heappush(
++            self._heap,
++            (request.priority, request.arrival_time, next(self._counter), request),
++        )
+ 
+     def pop_request(self) -> Request:
+         """Pop a request from the queue according to priority policy."""
+         if not self._heap:
+             raise IndexError("pop from empty heap")
+-        _, _, request = heapq.heappop(self._heap)
++        _, _, _, request = heapq.heappop(self._heap)
+         return request
+ 
+     def peek_request(self) -> Request:
+         """Peek at the next request in the queue without removing it."""
+         if not self._heap:
+             raise IndexError("peek from empty heap")
+-        _, _, request = self._heap[0]
++        _, _, _, request = self._heap[0]
+         return request
+ 
+     def prepend_request(self, request: Request) -> None:
+@@ -180,14 +191,14 @@ class PriorityRequestQueue(RequestQueue):
+ 
+     def remove_request(self, request: Request) -> None:
+         """Remove a specific request from the queue."""
+-        self._heap = [(p, t, r) for p, t, r in self._heap if r != request]
++        self._heap = [(p, t, c, r) for p, t, c, r in self._heap if r != request]
+         heapq.heapify(self._heap)
+ 
+     def remove_requests(self, requests: Iterable[Request]) -> None:
+         """Remove multiple specific requests from the queue."""
+         requests_to_remove = set(requests)
+         self._heap = [
+-            (p, t, r) for p, t, r in self._heap if r not in requests_to_remove
++            (p, t, c, r) for p, t, c, r in self._heap if r not in requests_to_remove
+         ]
+         heapq.heapify(self._heap)
+ 
+@@ -203,7 +214,7 @@ class PriorityRequestQueue(RequestQueue):
+         """Iterate over the queue according to priority policy."""
+         heap_copy = self._heap[:]
+         while heap_copy:
+-            _, _, request = heapq.heappop(heap_copy)
++            _, _, _, request = heapq.heappop(heap_copy)
+             yield request
+ 
+     def __reversed__(self) -> Iterator[Request]:
+@@ -211,11 +222,22 @@ class PriorityRequestQueue(RequestQueue):
+         return reversed(list(self))
+ 
+ 
+-def create_request_queue(policy: SchedulingPolicy) -> RequestQueue:
++def create_request_queue(
++    policy: SchedulingPolicy,
++    *,
++    autellix_config: AutellixPolicyConfig | None = None,
++) -> RequestQueue:
+     """Create request queue based on scheduling policy."""
+     if policy == SchedulingPolicy.PRIORITY:
+         return PriorityRequestQueue()
+     elif policy == SchedulingPolicy.FCFS:
+         return FCFSRequestQueue()
++    elif policy in (SchedulingPolicy.AUTELLIX, SchedulingPolicy.AUTELLIX_HYBRID):
++        from vllm.v1.core.sched.autellix_policy import AutellixRequestQueue
++
++        return AutellixRequestQueue(
++            autellix_config or AutellixPolicyConfig(),
++            hybrid_mode=(policy == SchedulingPolicy.AUTELLIX_HYBRID),
++        )
+     else:
+         raise ValueError(f"Unknown scheduling policy: {policy}")
+diff --git a/vllm/v1/core/sched/autellix_policy.py b/vllm/v1/core/sched/autellix_policy.py
+new file mode 100644
+index 0000000000..1add35b2b5
+--- /dev/null
++++ b/vllm/v1/core/sched/autellix_policy.py
+@@ -0,0 +1,553 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++from __future__ import annotations
++
++import heapq
++import itertools
++import time
++from collections import deque
++from dataclasses import dataclass, field
++from typing import Deque, Iterable, Iterator
++
++from vllm.config.scheduler import AutellixPolicyConfig
++from vllm.v1.core.sched.request_queue import RequestQueue
++from vllm.v1.request import Request
++
++
++@dataclass
++class ProgramState:
++    """Aggregate statistics for a program (group of related requests)."""
++
++    service_tokens: int = 0
++
++
++@dataclass
++class AutellixCallState:
++    """Tracks per-request metadata for the Autellix queue."""
++
++    pid: str | None = None
++    level: int = 0
++    stage: str = "prefill"
++    remaining_quantum: int = 0
++    last_token_count: int = 0
++    expected_total_output_tokens: int | None = None
++    wait_start_ts: float = field(default_factory=time.monotonic)
++    last_enqueued_ts: float = field(default_factory=time.monotonic)
++    plas_seq: int | None = None
++
++
++class AutellixRequestQueue(RequestQueue):
++    """Program-aware multi-level queue following the Autellix design."""
++
++    def __init__(self, config: AutellixPolicyConfig, hybrid_mode: bool = False):
++        self.config = config
++        self.hybrid_mode = hybrid_mode
++        self.short_prefill: Deque[Request] = deque()
++        self.long_prefill: Deque[Request] = deque()
++        self.decode_quanta = list(config.decode_quanta)
++        self.decode_levels: list[Deque[Request]] = [
++            deque() for _ in range(len(self.decode_quanta))
++        ]
++        self.program_states: dict[str, ProgramState] = {}
++        self._prefill_credit = 0
++        self._queue_lookup: dict[str, Deque[Request]] = {}
++
++        # PLAS admission mode. When "plas", fresh (waiting) requests are ordered
++        # by their program's attained service (least-attained-service first),
++        # evaluated dynamically at dispatch. "legacy" keeps the historical
++        # two-class prefill FIFO + decode MLFQ untouched.
++        self.admission_mode = getattr(config, "admission_mode", "legacy")
++        # Per-program FIFO deques of waiting requests (PLAS mode only).
++        self._plas_programs: dict[str, Deque[Request]] = {}
++        # request_id -> (request, pid, plas_seq) for O(1) membership/removal.
++        self._plas_index: dict[str, tuple[Request, str, int]] = {}
++        # Lazy min-heap keyed by (program attained service, earliest waiting
++        # arrival seq, pid). Stale entries are discarded on pop.
++        self._plas_prog_heap: list[tuple[int, int, str]] = []
++        # Lazy min-heap keyed by (arrival seq, request_id) for the global
++        # oldest-waiting starvation guard.
++        self._plas_arrival_heap: list[tuple[int, str]] = []
++        self._plas_seq_gen = itertools.count()
++        # The request most recently returned by peek_request() in PLAS mode. The
++        # scheduler peeks, allocates KV blocks for that request, and only then
++        # calls pop_request() and REASSIGNS its local variable to the result. If
++        # selection depends on wall-clock time (the starvation guard), a second
++        # selection at pop time can differ from the peeked one, which admits a
++        # request that never had blocks allocated and leaves the peeked one in
++        # the queue. pop therefore returns this cached request, and any queue
++        # mutation invalidates it.
++        self._plas_pending: Request | None = None
++
++    # ------------------------------------------------------------------
++    # RequestQueue API
++    # ------------------------------------------------------------------
++    def add_request(self, request: Request) -> None:
++        self._plas_pending = None
++        if self.admission_mode == "plas" and request.num_output_tokens == 0:
++            self._plas_add(request, front=False)
++        else:
++            self._route_and_enqueue(request, front=False)
++
++    def pop_request(self) -> Request:
++        request = self._choose_request(peek=False)
++        if request is None:
++            raise IndexError("pop from an empty queue")
++        return request
++
++    def peek_request(self) -> Request:
++        request = self._choose_request(peek=True)
++        if request is None:
++            raise IndexError("peek from an empty queue")
++        return request
++
++    def prepend_request(self, request: Request) -> None:
++        # A put-back fresh request returns to the FRONT of its program's deque;
++        # preempted requests (num_output_tokens > 0) still use the decode MLFQ.
++        self._plas_pending = None
++        if self.admission_mode == "plas" and request.num_output_tokens == 0:
++            self._plas_add(request, front=True)
++        else:
++            self._route_and_enqueue(request, front=True)
++
++    def prepend_requests(self, requests: RequestQueue) -> None:
++        buffered = list(requests)
++        for request in reversed(buffered):
++            self.prepend_request(request)
++
++    def remove_request(self, request: Request) -> None:
++        if (
++            self._plas_pending is not None
++            and self._plas_pending.request_id == request.request_id
++        ):
++            self._plas_pending = None
++        if request.request_id in self._plas_index:
++            self._plas_remove(request)
++            return
++        queue = self._queue_lookup.pop(request.request_id, None)
++        if queue is None:
++            return
++        self._remove_from_queue(queue, request)
++
++    def remove_requests(self, requests: Iterable[Request]) -> None:
++        for request in requests:
++            self.remove_request(request)
++
++    def __bool__(self) -> bool:
++        if self._plas_index:
++            return True
++        return any(queue for queue in self._iter_all_queues())
++
++    def __len__(self) -> int:
++        return len(self._plas_index) + sum(
++            len(queue) for queue in self._iter_all_queues()
++        )
++
++    def __iter__(self) -> Iterator[Request]:
++        for queue in self._iter_all_queues():
++            yield from queue
++        for dq in self._plas_programs.values():
++            yield from dq
++
++    def __reversed__(self) -> Iterator[Request]:
++        for dq in reversed(list(self._plas_programs.values())):
++            yield from reversed(dq)
++        for queue in reversed(list(self._iter_all_queues())):
++            yield from reversed(queue)
++
++    # ------------------------------------------------------------------
++    # Internal helpers
++    # ------------------------------------------------------------------
++    def _route_and_enqueue(self, request: Request, front: bool) -> None:
++        state = self._get_state(request)
++        now = time.monotonic()
++        pid = self._ensure_pid(state, request)
++        program_state = self.program_states.setdefault(pid, ProgramState())
++
++        if request.num_output_tokens == 0:
++            queue = self._prefill_queue_for(request)
++            state.stage = "prefill"
++            state.level = 0
++        else:
++            queue = self._route_decode_request(request, state, program_state)
++            state.stage = "decode"
++
++        self._enqueue(queue, request, state, front, now)
++
++    def _prefill_queue_for(self, request: Request) -> Deque[Request]:
++        if request.num_prompt_tokens <= self.config.short_prefill_token_threshold:
++            return self.short_prefill
++        return self.long_prefill
++
++    def _route_decode_request(
++        self,
++        request: Request,
++        state: AutellixCallState,
++        program_state: ProgramState,
++    ) -> Deque[Request]:
++        tokens_generated = max(0, request.num_output_tokens - state.last_token_count)
++
++        if state.stage != "decode":
++            state.level = self._admission_level(program_state.service_tokens)
++            if self.hybrid_mode and self.config.size_aware_enabled:
++                remaining_tokens = self._estimate_remaining_tokens(request, state)
++                boost_levels = self._size_boost_levels(remaining_tokens)
++                state.level = max(0, state.level - boost_levels)
++            state.remaining_quantum = self._quantum_for_level(state.level)
++
++        if tokens_generated > 0:
++            program_state.service_tokens += tokens_generated
++            state.remaining_quantum -= tokens_generated
++            while state.remaining_quantum <= 0 and state.level < len(self.decode_levels) - 1:
++                state.level += 1
++                state.remaining_quantum += self._quantum_for_level(state.level)
++        elif state.remaining_quantum <= 0 and state.level < len(self.decode_levels) - 1:
++            state.level += 1
++            state.remaining_quantum = self._quantum_for_level(state.level)
++
++        if state.remaining_quantum <= 0:
++            state.remaining_quantum = self._quantum_for_level(state.level)
++
++        state.last_token_count = request.num_output_tokens
++        return self.decode_levels[state.level]
++
++    def _enqueue(
++        self,
++        queue: Deque[Request],
++        request: Request,
++        state: AutellixCallState,
++        front: bool,
++        now: float,
++    ) -> None:
++        if request.request_id in self._queue_lookup:
++            self.remove_request(request)
++
++        if front:
++            queue.appendleft(request)
++        else:
++            queue.append(request)
++
++        self._queue_lookup[request.request_id] = queue
++        state.wait_start_ts = now
++        state.last_enqueued_ts = now
++
++    def _choose_request(self, peek: bool) -> Request | None:
++        if self.admission_mode == "plas":
++            return self._choose_request_plas(peek)
++        queue, category = self._pick_queue()
++        if queue is None:
++            return None
++
++        request = queue[0]
++        if not peek:
++            queue.popleft()
++            self._queue_lookup.pop(request.request_id, None)
++            if category == "prefill":
++                self._prefill_credit = min(
++                    self._prefill_credit + 1, self.config.prefill_decode_ratio
++                )
++            else:
++                self._prefill_credit = 0
++        return request
++
++    # ------------------------------------------------------------------
++    # PLAS admission (least-attained-service, dynamic at dispatch)
++    # ------------------------------------------------------------------
++    def record_service(self, request: Request, num_tokens: int) -> None:
++        """Accumulate program attained service while requests RUN.
++
++        Called by the scheduler once per running request per step with that
++        step's num_scheduled_tokens (prefill chunk tokens + decode tokens),
++        used as the proxy for GPU service time. No-op outside PLAS mode so the
++        legacy policy's service accounting (only on decode re-enqueue) is
++        unchanged.
++        """
++        if self.admission_mode != "plas" or num_tokens <= 0:
++            return
++        self._plas_pending = None
++        state = self._get_state(request)
++        pid = self._ensure_pid(state, request)
++        program_state = self.program_states.setdefault(pid, ProgramState())
++        program_state.service_tokens += num_tokens
++        # Service changed: push a fresh (lazy) heap entry for this program if it
++        # currently has waiting requests, so selection sees the new priority.
++        if pid in self._plas_programs:
++            self._plas_push_program(pid)
++
++    def _plas_add(self, request: Request, front: bool) -> None:
++        state = self._get_state(request)
++        pid = self._ensure_pid(state, request)
++        self.program_states.setdefault(pid, ProgramState())
++        if request.request_id in self._plas_index:
++            self._plas_remove(request)
++        if state.plas_seq is None:
++            # Fresh arrival: assign an arrival seq and start the wait clock.
++            # Put-backs keep their original seq (and wait) so they stay "old".
++            state.plas_seq = next(self._plas_seq_gen)
++            state.wait_start_ts = time.monotonic()
++        dq = self._plas_programs.setdefault(pid, deque())
++        if front:
++            dq.appendleft(request)
++        else:
++            dq.append(request)
++        self._plas_index[request.request_id] = (request, pid, state.plas_seq)
++        heapq.heappush(self._plas_arrival_heap, (state.plas_seq, request.request_id))
++        self._plas_push_program(pid)
++
++    def _plas_remove(self, request: Request) -> None:
++        entry = self._plas_index.pop(request.request_id, None)
++        if entry is None:
++            return
++        _, pid, _ = entry
++        dq = self._plas_programs.get(pid)
++        if dq is not None:
++            try:
++                dq.remove(request)
++            except ValueError:
++                pass
++            if not dq:
++                del self._plas_programs[pid]
++            else:
++                # Front may have changed; refresh the program's heap entry.
++                self._plas_push_program(pid)
++        # The arrival-heap entry for this request is left stale (lazy removal).
++
++    def _plas_push_program(self, pid: str) -> None:
++        dq = self._plas_programs.get(pid)
++        if not dq:
++            return
++        service = self.program_states[pid].service_tokens
++        front_seq = self._get_state(dq[0]).plas_seq
++        heapq.heappush(self._plas_prog_heap, (service, front_seq, pid))
++
++    def _plas_oldest(self) -> Request | None:
++        """Oldest waiting request by arrival seq (lazy heap cleanup)."""
++        while self._plas_arrival_heap:
++            seq, rid = self._plas_arrival_heap[0]
++            entry = self._plas_index.get(rid)
++            if entry is None or entry[2] != seq:
++                heapq.heappop(self._plas_arrival_heap)
++                continue
++            return entry[0]
++        return None
++
++    def _plas_oldest_if_starved(self, now: float) -> Request | None:
++        max_wait = self.config.starvation_max_wait_seconds
++        beta = self.config.starvation_ratio_beta
++        # max_wait <= 0 disables the time trigger; beta <= 0 disables the ratio
++        # trigger. Both disabled => pure PLAS, no guard.
++        if max_wait <= 0 and beta <= 0:
++            return None
++        oldest = self._plas_oldest()
++        if oldest is None:
++            return None
++        state = self._get_state(oldest)
++        wait = now - state.wait_start_ts
++        service = max(1, self.program_states[state.pid].service_tokens)
++        if max_wait > 0 and wait >= max_wait:
++            return oldest
++        if beta > 0 and wait / service >= beta:
++            return oldest
++        return None
++
++    def _plas_select(self, now: float) -> Request | None:
++        # Waiting-queue starvation guard first (protects the oldest waiter).
++        guard = self._plas_oldest_if_starved(now)
++        if guard is not None:
++            return guard
++        # Otherwise: program with least attained service; ties by earliest
++        # waiting arrival seq. Within a program, requests stay FIFO (deque
++        # front = smallest seq).
++        while self._plas_prog_heap:
++            service, front_seq, pid = self._plas_prog_heap[0]
++            dq = self._plas_programs.get(pid)
++            if not dq:
++                heapq.heappop(self._plas_prog_heap)
++                continue
++            if (
++                service != self.program_states[pid].service_tokens
++                or front_seq != self._get_state(dq[0]).plas_seq
++            ):
++                heapq.heappop(self._plas_prog_heap)
++                continue
++            return dq[0]
++        return None
++
++    def _choose_request_plas(self, peek: bool) -> Request | None:
++        if not peek:
++            # pop must return exactly what the preceding peek returned, even if
++            # the time-based guard would now select a different request.
++            pending = self._plas_pending
++            self._plas_pending = None
++            if pending is not None and (
++                pending.request_id in self._plas_index
++                or pending.request_id in self._queue_lookup
++            ):
++                self.remove_request(pending)
++                return pending
++        request = self._plas_pick(time.monotonic())
++        if peek:
++            self._plas_pending = request
++        elif request is not None:
++            self.remove_request(request)
++        return request
++
++    def _plas_pick(self, now: float) -> Request | None:
++        """Select (without removing) the next request in PLAS mode."""
++        # Decode-level starvation guard still protects preempted requests that
++        # re-entered the MLFQ. (No quantum-expiry preemption of running requests
++        # is implemented here; that is a known limitation vs. the Autellix
++        # paper, so in our no-preemption runs the decode levels stay empty.)
++        starved_queue = self._find_starved_queue(now)
++        if starved_queue is not None:
++            return starved_queue[0]
++        request = self._plas_select(now)
++        if request is not None:
++            return request
++        # Any preempted requests waiting in the decode MLFQ.
++        decode_queue = self._next_decode_queue()
++        if decode_queue is not None:
++            return decode_queue[0]
++        return None
++
++    def _pick_queue(self) -> tuple[Deque[Request] | None, str | None]:
++        now = time.monotonic()
++
++        starved_queue = self._find_starved_queue(now)
++        if starved_queue is not None:
++            return starved_queue, "decode"
++
++        if self._should_prefer_decode():
++            decode_queue = self._next_decode_queue()
++            if decode_queue is not None:
++                return decode_queue, "decode"
++
++        prefill_queue = self._next_prefill_queue()
++        if prefill_queue is not None:
++            return prefill_queue, "prefill"
++
++        decode_queue = self._next_decode_queue()
++        if decode_queue is not None:
++            return decode_queue, "decode"
++
++        return None, None
++
++    def _next_prefill_queue(self) -> Deque[Request] | None:
++        if self.short_prefill:
++            return self.short_prefill
++        if self.long_prefill:
++            return self.long_prefill
++        return None
++
++    def _next_decode_queue(self) -> Deque[Request] | None:
++        for queue in self.decode_levels:
++            if queue:
++                return queue
++        return None
++
++    def _find_starved_queue(self, now: float) -> Deque[Request] | None:
++        beta = self.config.starvation_ratio_beta
++        if beta <= 0:
++            return None
++
++        for level in range(len(self.decode_levels) - 1, 0, -1):
++            queue = self.decode_levels[level]
++            if not queue:
++                continue
++            request = queue[0]
++            state = self._get_state(request)
++            pid = state.pid
++            if pid is None:
++                continue
++            program_state = self.program_states.get(pid)
++            if program_state is None:
++                continue
++            wait = now - state.wait_start_ts
++            service = max(1, program_state.service_tokens)
++            if (
++                wait / service >= beta
++                or wait >= self.config.starvation_max_wait_seconds
++            ):
++                return queue
++        return None
++
++    def _estimate_total_output_tokens(self, request: Request) -> int:
++        source = self.config.expected_tokens_source
++
++        from_extra: int | None = None
++        sampling_params = getattr(request, "sampling_params", None)
++        extra_args = getattr(sampling_params, "extra_args", None)
++        if isinstance(extra_args, dict):
++            value = extra_args.get("expected_output_tokens")
++            if isinstance(value, int) and value > 0:
++                from_extra = value
++
++        from_max = request.max_tokens if request.max_tokens > 0 else None
++
++        if source == "extra_args":
++            return from_extra or from_max or 1
++        if source == "max_tokens":
++            return from_max or from_extra or 1
++        return from_extra or from_max or 1
++
++    def _estimate_remaining_tokens(
++        self,
++        request: Request,
++        state: AutellixCallState,
++    ) -> int:
++        if state.expected_total_output_tokens is None:
++            state.expected_total_output_tokens = self._estimate_total_output_tokens(
++                request
++            )
++        return max(0, state.expected_total_output_tokens - request.num_output_tokens)
++
++    def _size_boost_levels(self, remaining_tokens: int) -> int:
++        if remaining_tokens <= self.config.short_remaining_threshold:
++            return self.config.small_request_boost_levels
++        if remaining_tokens <= self.config.medium_remaining_threshold:
++            return self.config.medium_request_boost_levels
++        return 0
++
++    def _should_prefer_decode(self) -> bool:
++        return self._prefill_credit >= self.config.prefill_decode_ratio and any(
++            queue for queue in self.decode_levels
++        )
++
++    def _iter_all_queues(self) -> Iterable[Deque[Request]]:
++        return itertools.chain([self.short_prefill, self.long_prefill], self.decode_levels)
++
++    def _remove_from_queue(self, queue: Deque[Request], request: Request) -> None:
++        try:
++            queue.remove(request)
++        except ValueError:
++            pass
++
++    def _get_state(self, request: Request) -> AutellixCallState:
++        state = getattr(request, "_autellix_state", None)
++        if state is None:
++            state = AutellixCallState()
++            setattr(request, "_autellix_state", state)
++        return state
++
++    def _ensure_pid(self, state: AutellixCallState, request: Request) -> str:
++        if state.pid is None:
++            state.pid = self._extract_pid(request)
++        return state.pid
++
++    def _extract_pid(self, request: Request) -> str:
++        delimiter = self.config.program_id_delimiter
++        if delimiter and delimiter in request.request_id:
++            return request.request_id.split(delimiter, 1)[0]
++        return request.request_id
++
++    def _quantum_for_level(self, level: int) -> int:
++        idx = min(level, len(self.decode_quanta) - 1)
++        return self.decode_quanta[idx]
++
++    def _admission_level(self, service_tokens: int) -> int:
++        level = 0
++        for idx, threshold in enumerate(self.config.service_thresholds, start=1):
++            if service_tokens >= threshold:
++                level = min(idx, len(self.decode_levels) - 1)
++            else:
++                break
++        return level
+\ No newline at end of file
