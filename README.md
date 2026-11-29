@@ -107,6 +107,8 @@ the same trace.
 
 ## Architecture
 
+![Architecture: a trace loads into Programs/Turns, which feed the Simulator's discrete-event loop. The Simulator calls policy_adapter (real vLLM RequestQueue classes) to decide which request runs next, and timing_model (a calibrated duration function) to decide how long it takes. Output goes through RequestRecords into metrics.summarize().](docs/architecture.svg)
+
 - **`policy_adapter`** builds real vLLM `Request` objects and the real
   `RequestQueue` subclasses (`FCFSRequestQueue`, `PriorityRequestQueue`,
   `AutellixRequestQueue`), substituting simulated time only where a queue
