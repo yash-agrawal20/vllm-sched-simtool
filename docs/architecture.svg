@@ -1,63 +1,69 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 440" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 430" font-family="Helvetica, Arial, sans-serif">
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
     </marker>
   </defs>
 
-  <rect x="0" y="0" width="980" height="440" fill="#fcfcfb"/>
+  <rect x="0" y="0" width="1040" height="430" fill="#fcfcfb"/>
 
-  <!-- Trace file -->
-  <rect x="20" y="170" width="140" height="60" rx="8" fill="#ffffff" stroke="#999" stroke-width="1.5"/>
-  <text x="90" y="195" text-anchor="middle" font-size="13" font-weight="600" fill="#222">Trace file</text>
-  <text x="90" y="212" text-anchor="middle" font-size="11" fill="#555">(.jsonl)</text>
+  <text x="520" y="34" text-anchor="middle" font-size="15" font-weight="700" fill="#222">
+    Only duration is simulated — dispatch order comes from real vLLM code
+  </text>
 
-  <line x1="160" y1="200" x2="210" y2="200" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <!-- ===== main pipeline (all centered on y=170) ===== -->
 
-  <!-- trace_loader -->
-  <rect x="210" y="170" width="150" height="60" rx="8" fill="#ffffff" stroke="#999" stroke-width="1.5"/>
-  <text x="285" y="195" text-anchor="middle" font-size="13" font-weight="600" fill="#222">trace_loader</text>
-  <text x="285" y="212" text-anchor="middle" font-size="11" fill="#555">Programs / Turns</text>
+  <!-- A: trace file -->
+  <rect x="20" y="135" width="120" height="70" rx="8" fill="#ffffff" stroke="#999" stroke-width="1.5"/>
+  <text x="80" y="166" text-anchor="middle" font-size="13" font-weight="600" fill="#222">Trace file</text>
+  <text x="80" y="184" text-anchor="middle" font-size="11" fill="#555">(.jsonl)</text>
 
-  <line x1="360" y1="200" x2="410" y2="200" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="140" y1="170" x2="180" y2="170" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
 
-  <!-- Simulator -->
-  <rect x="410" y="150" width="200" height="100" rx="10" fill="#ffffff" stroke="#2a78d6" stroke-width="2.5"/>
-  <text x="510" y="190" text-anchor="middle" font-size="15" font-weight="700" fill="#222">Simulator</text>
-  <text x="510" y="210" text-anchor="middle" font-size="11" fill="#555">discrete-event loop</text>
-  <text x="510" y="226" text-anchor="middle" font-size="11" fill="#555">arrival &#8594; admit &#8594; dispatch &#8594; complete</text>
+  <!-- B: trace_loader -->
+  <rect x="180" y="135" width="150" height="70" rx="8" fill="#ffffff" stroke="#999" stroke-width="1.5"/>
+  <text x="255" y="166" text-anchor="middle" font-size="13" font-weight="600" fill="#222">trace_loader</text>
+  <text x="255" y="184" text-anchor="middle" font-size="11" fill="#555">Programs / Turns</text>
 
-  <line x1="610" y1="200" x2="660" y2="200" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="330" y1="170" x2="390" y2="170" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
 
-  <!-- RequestRecords -->
-  <rect x="660" y="170" width="140" height="60" rx="8" fill="#ffffff" stroke="#999" stroke-width="1.5"/>
-  <text x="730" y="195" text-anchor="middle" font-size="13" font-weight="600" fill="#222">Request</text>
-  <text x="730" y="212" text-anchor="middle" font-size="13" font-weight="600" fill="#222">Records</text>
+  <!-- C: Simulator -->
+  <rect x="390" y="115" width="320" height="110" rx="10" fill="#ffffff" stroke="#2a2a2a" stroke-width="2"/>
+  <text x="550" y="156" text-anchor="middle" font-size="15" font-weight="700" fill="#222">Simulator</text>
+  <text x="550" y="177" text-anchor="middle" font-size="11" fill="#555">discrete-event loop</text>
+  <text x="550" y="195" text-anchor="middle" font-size="11" fill="#555">arrival &#8594; admit &#8594; dispatch &#8594; complete</text>
 
-  <line x1="800" y1="200" x2="850" y2="200" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="710" y1="170" x2="770" y2="170" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
 
-  <!-- metrics -->
-  <rect x="850" y="170" width="110" height="60" rx="8" fill="#ffffff" stroke="#999" stroke-width="1.5"/>
-  <text x="905" y="195" text-anchor="middle" font-size="13" font-weight="600" fill="#222">metrics</text>
-  <text x="905" y="212" text-anchor="middle" font-size="11" fill="#555">summarize()</text>
+  <!-- D: RequestRecords -->
+  <rect x="770" y="135" width="150" height="70" rx="8" fill="#ffffff" stroke="#999" stroke-width="1.5"/>
+  <text x="845" y="166" text-anchor="middle" font-size="13" font-weight="600" fill="#222">Request</text>
+  <text x="845" y="184" text-anchor="middle" font-size="13" font-weight="600" fill="#222">Records</text>
 
-  <!-- policy_adapter (feeds dispatch decision) -->
-  <line x1="460" y1="320" x2="460" y2="252" stroke="#2a78d6" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <rect x="330" y="320" width="260" height="70" rx="8" fill="#eaf2fc" stroke="#2a78d6" stroke-width="1.5"/>
-  <text x="460" y="344" text-anchor="middle" font-size="13" font-weight="700" fill="#15497f">policy_adapter</text>
-  <text x="460" y="361" text-anchor="middle" font-size="11" fill="#15497f">real vLLM RequestQueue classes</text>
-  <text x="460" y="376" text-anchor="middle" font-size="10.5" fill="#15497f">FCFS &#183; Priority/SJF &#183; Autellix (PLAS)</text>
+  <line x1="920" y1="170" x2="960" y2="170" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
 
-  <!-- timing_model (feeds duration) -->
-  <line x1="560" y1="320" x2="560" y2="252" stroke="#eb6834" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <rect x="610" y="320" width="230" height="70" rx="8" fill="#fcecE3" stroke="#eb6834" stroke-width="1.5"/>
-  <text x="725" y="344" text-anchor="middle" font-size="13" font-weight="700" fill="#9a4019">timing_model</text>
-  <text x="725" y="361" text-anchor="middle" font-size="11" fill="#9a4019">calibrated duration fn</text>
-  <text x="725" y="376" text-anchor="middle" font-size="10.5" fill="#9a4019">prefill(prompt_len) + decode(output_len)</text>
+  <!-- E: metrics -->
+  <rect x="960" y="135" width="70" height="70" rx="8" fill="#ffffff" stroke="#999" stroke-width="1.5"/>
+  <text x="995" y="166" text-anchor="middle" font-size="12.5" font-weight="600" fill="#222">metrics</text>
+  <text x="995" y="184" text-anchor="middle" font-size="10" fill="#555">summarize()</text>
 
-  <!-- legend callouts -->
-  <text x="460" y="412" text-anchor="middle" font-size="11.5" font-weight="600" fill="#15497f">decides WHICH request runs next</text>
-  <text x="725" y="412" text-anchor="middle" font-size="11.5" font-weight="600" fill="#9a4019">predicts HOW LONG it takes</text>
+  <!-- ===== sub-components feeding the Simulator ===== -->
 
-  <text x="490" y="40" text-anchor="middle" font-size="14" font-weight="700" fill="#222">Only duration is simulated. Dispatch order comes from real vLLM code.</text>
+  <!-- policy_adapter: elbow connector into left entry point (x=460) -->
+  <path d="M 430 300 L 430 260 L 460 260 L 460 225" fill="none" stroke="#2a78d6" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="300" y="300" width="260" height="70" rx="8" fill="#eaf2fc" stroke="#2a78d6" stroke-width="1.5"/>
+  <text x="430" y="324" text-anchor="middle" font-size="13" font-weight="700" fill="#15497f">policy_adapter</text>
+  <text x="430" y="341" text-anchor="middle" font-size="10.5" fill="#15497f">real vLLM RequestQueue classes</text>
+  <text x="430" y="356" text-anchor="middle" font-size="10" fill="#15497f">FCFS &#183; Priority/SJF &#183; Autellix (PLAS)</text>
+
+  <!-- timing_model: elbow connector into right entry point (x=640) -->
+  <path d="M 730 300 L 730 260 L 640 260 L 640 225" fill="none" stroke="#eb6834" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="600" y="300" width="260" height="70" rx="8" fill="#fceee3" stroke="#eb6834" stroke-width="1.5"/>
+  <text x="730" y="324" text-anchor="middle" font-size="13" font-weight="700" fill="#9a4019">timing_model</text>
+  <text x="730" y="341" text-anchor="middle" font-size="10.5" fill="#9a4019">calibrated duration fn</text>
+  <text x="730" y="356" text-anchor="middle" font-size="10" fill="#9a4019">prefill(prompt_len) + decode(output_len)</text>
+
+  <!-- captions -->
+  <text x="430" y="393" text-anchor="middle" font-size="11.5" font-weight="600" fill="#15497f">decides WHICH request runs next</text>
+  <text x="730" y="393" text-anchor="middle" font-size="11.5" font-weight="600" fill="#9a4019">predicts HOW LONG it takes</text>
 </svg>
