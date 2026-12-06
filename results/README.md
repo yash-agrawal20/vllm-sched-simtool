@@ -15,9 +15,11 @@ directory holds the aggregated mean/std columns.
 | `azure_multitrial/azure_{code_low,code_med,code_high,conv_med}_syn/` | Table (Azure sub-traces), §4.1 |
 | `lats_resource_pressure_calibration/seqs8_tok256/` | Closed-loop case study (pre-fix TTFT number), §3.3 |
 | `lats_seqs8_tok256_v2_openloop/` | Closed-loop case study (corrected, open-loop TTFT number), §3.3 |
+| `bfcl_seqs8_tok256_v2_openloop/`, `bfcl_plas_seqs8_tok256_v2_openloop/` | BFCL control, FCFS vs PLAS (§4.1 text) |
+| `sharegpt_seqs8_tok256_v2_openloop/`, `sharegpt_plas_seqs8_tok256_v2_openloop/` | ShareGPT control, FCFS vs PLAS (§4.1 text) |
 
 This is the subset of raw data backing figures/tables cited by file or
 number in the paper text. Other collected-but-not-fully-reported data (the
-Mixed trace, BFCL at various load levels, other engine configurations) is
+Mixed trace, BFCL at other load levels, other engine configurations) is
 available from the authors on request; see the paper's Data and Code
 Availability section.

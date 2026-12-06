@@ -1,5 +1,11 @@
 # vLLM fork patch
 
+> **For live-engine (GPU) runs use `0001-agentix-plas-scheduler-full.patch`.**
+> It also modifies `vllm/v1/core/sched/scheduler.py`, which wires the PLAS
+> config into the queue and records attained service each step. The
+> three-file patch below is enough for the simulator but not for live runs.
+> See `../harness/README.md`.
+
 `0001-autellix-plas-scheduler.patch` adds a program-aware / least-attained-service
 (PLAS) admission scheduling policy (`"autellix"`) to vLLM's v1 scheduler. The
 `simtool` discrete-event simulator drives this real scheduling-policy code with
