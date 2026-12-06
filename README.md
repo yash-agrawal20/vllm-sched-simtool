@@ -9,7 +9,7 @@ from real hardware.
 
 Most LLM-serving simulators reimplement a scheduling policy from a
 description of how it's supposed to work. That's risky: the simulated policy
-can quietly diverge from what the real system does. We hit this ourselves —
+can quietly diverge from what the real system does. We hit this ourselves,
 a scheduler had been running as plain FCFS for months before anyone noticed,
 because nothing checked it against the real code. simtool avoids the problem
 by construction: it calls the real queue classes directly and only predicts
@@ -23,7 +23,7 @@ Simulators like Microsoft's [Vidur](https://github.com/microsoft/vidur)
 then reimplement each policy's decision logic from its spec. simtool imports
 the real `RequestQueue` classes from a patched vLLM checkout (see
 [`patches/`](patches/)) and drives them through a discrete-event loop with
-simulated time. The dispatch decision is never guessed at — only duration is.
+simulated time. The dispatch decision is never guessed at, only duration is.
 
 ## Validated accuracy
 
@@ -50,7 +50,7 @@ Fitting decode rate from PLAS's own real runs instead brought that down to:
 | ShareGPT | −3.8% |
 
 **Tensor-parallel (TP=2), [Qwen2.5-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct),
-2×A100-40GB**, five policy variants at one real load point (in-sample — see
+2×A100-40GB**, five policy variants at one real load point (in-sample, see
 [Limitations](#limitations)):
 
 | policy | error |
@@ -64,7 +64,7 @@ Fitting decode rate from PLAS's own real runs instead brought that down to:
 ## Install
 
 simtool needs a **patched** vLLM, not `pip install vllm`. The PLAS policy
-doesn't exist in upstream vLLM — it's added by
+doesn't exist in upstream vLLM, it's added by
 [`patches/0001-autellix-plas-scheduler.patch`](patches/0001-autellix-plas-scheduler.patch).
 A plain PyPI install will work for FCFS and priority (both use unmodified
 vLLM classes) and then raise `ImportError` as soon as you request `"autellix"`.
@@ -115,7 +115,7 @@ the same trace.
   reads a clock (PLAS's starvation guard).
 - **`event_loop`** is the discrete-event loop: arrivals, admission under a
   concurrency cap, completion, and release of a program's next call once its
-  prior call finishes — or true simultaneous-burst replay for traces that
+  prior call finishes, or true simultaneous-burst replay for traces that
   record every call's real arrival time.
 - **`timing_model`** is the calibrated per-request duration model
   (`prefill_component + decode_component`), selectable by engine config,
@@ -142,7 +142,7 @@ methodology and how to fit your own.
   queueing delay, so prefill is zero for TP configs until a real
   zero-concurrency profiling run is done for them.
 - **The TP=2 table above is in-sample, not held-out.** The load point used
-  for validation was also one of several pooled into the decode-rate fit —
+  for validation was also one of several pooled into the decode-rate fit,
   this shows the calibration pipeline works end to end, not that it
   generalizes to an unseen load level.
 - **Calibrated on one small model and one GPU type.** Nothing here has been
@@ -151,7 +151,7 @@ methodology and how to fit your own.
 - **Program identity vs. arrival timing.** The loader keeps these separate
   correctly for traces that record each call's real arrival time. A
   synthetic multi-call trace with no per-call timing falls back to
-  releasing a program's later calls one at a time instead of as a burst —
+  releasing a program's later calls one at a time instead of as a burst, 
   check which case your data is before trusting PLAS results on it.
 
 ## License
