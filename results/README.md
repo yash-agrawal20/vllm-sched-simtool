@@ -1,0 +1,23 @@
+# Raw results
+
+Raw per-trial result files backing the tables and figures in the arXiv
+paper "Does Non-FCFS Scheduling Help Agentic LLM Serving? A
+Calibration-First Reproduction Study Across Model Scale and Tensor
+Parallelism." JSON files are gzip-compressed (`*.json.gz`); each is a flat
+list of per-request records (`request_id`, `pid`, `arrival_wall_time`,
+`finish_time`, `latency_s`, `output_len`, ...). `summary.csv` in each
+directory holds the aggregated mean/std columns.
+
+| Directory | Paper reference |
+|---|---|
+| `lats_calibrated_rerun/rate20_slo15/` | Table 1, Experiment 1 (LATS, Llama-3.2-1B, single A100, rate=20rps) |
+| `qwen7b_tp2_comparison/rate8_slo40/` | Table 2, Experiment 2 (LATS, Qwen2.5-7B, TP=2, rate=8rps) |
+| `azure_multitrial/azure_{code_low,code_med,code_high,conv_med}_syn/` | Table (Azure sub-traces), §4.1 |
+| `lats_resource_pressure_calibration/seqs8_tok256/` | Closed-loop case study (pre-fix TTFT number), §3.3 |
+| `lats_seqs8_tok256_v2_openloop/` | Closed-loop case study (corrected, open-loop TTFT number), §3.3 |
+
+This is the subset of raw data backing figures/tables cited by file or
+number in the paper text. Other collected-but-not-fully-reported data (the
+Mixed trace, BFCL at various load levels, other engine configurations) is
+available from the authors on request; see the paper's Data and Code
+Availability section.
