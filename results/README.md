@@ -15,6 +15,7 @@ directory holds the aggregated mean/std columns.
 | `azure_multitrial/azure_{code_low,code_med,code_high,conv_med}_syn/` | Table (Azure sub-traces), §4.1 |
 | `lats_resource_pressure_calibration/seqs8_tok256/` | Closed-loop case study (pre-fix TTFT number), §3.3 |
 | `lats_seqs8_tok256_v2_openloop/` | Closed-loop case study (corrected, open-loop TTFT number), §3.3 |
+| `azure_seqs8_tok256_v2_openloop/`, `azure_plas_seqs8_tok256_v2_openloop/` | Azure code-high, FCFS vs PLAS at seqs=8/tok=256 (§4.1 text) |
 | `bfcl_seqs8_tok256_v2_openloop/`, `bfcl_plas_seqs8_tok256_v2_openloop/` | BFCL control, FCFS vs PLAS (§4.1 text) |
 | `sharegpt_seqs8_tok256_v2_openloop/`, `sharegpt_plas_seqs8_tok256_v2_openloop/` | ShareGPT control, FCFS vs PLAS (§4.1 text) |
 
@@ -23,3 +24,9 @@ number in the paper text. Other collected-but-not-fully-reported data (the
 Mixed trace, BFCL at other load levels, other engine configurations) is
 available from the authors on request; see the paper's Data and Code
 Availability section.
+
+**Note on `azure_multitrial/*/autellix.*`.** These files were produced by an
+earlier `legacy` admission mode of the patch (the driver default at the
+time), which does not use program attained service. They are **not** PLAS
+and are not reported in the paper. For PLAS on Azure, use
+`azure_plas_seqs8_tok256_v2_openloop/`.
