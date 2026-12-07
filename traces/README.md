@@ -13,6 +13,7 @@ Parallelism." Each is a JSON-lines file of synthetic request records
 | `trace_lats_high_rate8.jsonl` | Table 2, Experiment 2 (LATS, Qwen2.5-7B, TP=2, rate=8rps) |
 | `trace_azure_code_low_syn.jsonl` / `_med_syn` / `_high_syn` | Azure sub-trace table, §4.1 |
 | `trace_azure_conv_med_syn.jsonl` | Azure sub-trace table, §4.1 |
+| `trace_azure_code_high.jsonl` | Azure code-high FCFS vs PLAS control, §4.1. Same arrival times and output lengths as `_high_syn`, different synthesized prompt text (mean prompt_len 885 vs 1,597) |
 | `trace_bfcl_multi_turn_base_high.jsonl` | BFCL singleton-control result, §4.1 |
 | `trace_sharegpt_no_imsorry_high.jsonl` | ShareGPT control result, §4.1 |
 
