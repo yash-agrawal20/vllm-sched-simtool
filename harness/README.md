@@ -39,6 +39,8 @@ patched tree. Traces go in `benchmarks/traces/eval/`; see `../traces/`.
 | `azure_{,plas_}seqs8_tok256_v2_openloop` (Azure PLAS data point) | `grace_azure{,_plas}_seqs8_tok256_v2_openloop.slurm` | Azure code-high, seqs=8, tok=256, 5 trials. PLAS with driver-default guard (T=2 s, beta=1.5). |
 | `bfcl_*seqs8_tok256_v2_openloop`, `sharegpt_*seqs8_tok256_v2_openloop` (BFCL/ShareGPT controls) | `grace_{bfcl,sharegpt}{,_plas}_seqs8_tok256_v2_openloop.slurm` | Llama-3.2-1B, 1 GPU, seqs=8, tok=256, `--max-inflight 64`, 5 trials. PLAS here uses the driver defaults (absolute guard T=2 s, ratio beta=1.5). Exp 1 PLAS sets both to 0, or sets T explicitly. |
 | `lats_nogate_rerun/rate20_slo15` (paper Exp 1, Table 1, primary) | `grace_lats_nogate_A.slurm`, `_B.slurm` | Same setup as the gated run, but `--max-inflight 30000` so the client gate never binds. Guard thresholds T=5/10 s kept from the gated run for comparability |
+| `lats_nogate_rerun/rate20_slo15/plas_guard_t3.*` (guard T=3 s protocol check) | `grace_lats_nogate_guard_t3.slurm` | Same as the no-gate run, guard T=3 s (just below the no-guard median), 5 trials |
+| `lats_loadsweep/rate{14,25}` (Exp 1 load sensitivity) | `grace_lats_loadsweep.slurm`, run with `RATE=14` and `RATE=25` | Same as the no-gate run at 14 / 25 rps (ρ≈0.49 / 0.88), fcfs, sjf_prompt, plas_noguard, 3 trials. Traces are `trace_lats_high_rate20` with arrival times rescaled (identical calls) |
 
 Reproduce a table:
 

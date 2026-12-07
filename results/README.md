@@ -10,7 +10,8 @@ directory holds the aggregated mean/std columns.
 
 | Directory | Paper reference |
 |---|---|
-| `lats_nogate_rerun/rate20_slo15/` | Table 1, Experiment 1 primary result (LATS, Llama-3.2-1B, single A100, rate=20rps, no client admission gate). Two summaries: `summary_A.csv` (fcfs, sjf_prompt, plas_noguard), `summary_B.csv` (guard configs) |
+| `lats_nogate_rerun/rate20_slo15/` | Table 1, Experiment 1 primary result (LATS, Llama-3.2-1B, single A100, rate=20rps, no client admission gate). Three summaries: `summary_A.csv` (fcfs, sjf_prompt, plas_noguard), `summary_B.csv` (guard T=5/10 s), `summary_t3.csv` (guard T=3 s protocol check, run afterwards) |
+| `lats_loadsweep/rate{14,25}/` | Experiment 1 load sensitivity: same setup as `lats_nogate_rerun` at 14 and 25 rps (ρ≈0.49, 0.88), fcfs / sjf_prompt / plas_noguard, 3 trials each |
 | `lats_calibrated_rerun/rate20_slo15/` | Experiment 1 gated sensitivity check (same setup, 64-request client admission gate); also the Exp 1 side of the Exp 1 vs Exp 2 guard comparison |
 | `qwen7b_tp2_comparison/rate8_slo40/` | Table 2, Experiment 2 (LATS, Qwen2.5-7B, TP=2, rate=8rps) |
 | `azure_multitrial/azure_{code_low,code_med,code_high,conv_med}_syn/` | Table (Azure sub-traces), §4.1 |
