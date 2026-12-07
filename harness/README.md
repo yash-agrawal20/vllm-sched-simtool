@@ -33,17 +33,17 @@ patched tree. Traces go in `benchmarks/traces/eval/`; see `../traces/`.
 
 | Result directory (`../results/`) | Script(s) | Setup |
 |---|---|---|
-| `lats_calibrated_rerun/rate20_slo15` (paper Exp 1, Table 1) | `grace_lats_calibrated_rerun_A.slurm` (fcfs, sjf_prompt, plas_noguard), `_B.slurm` (plas_guard_t5, plas_guard_t10) | Llama-3.2-1B-Instruct, 1x A100-PCIe-40GB, `trace_lats_high_rate20`, max_num_seqs=8, max_num_batched_tokens=256, `--max-inflight 64`, 5 trials |
+| `lats_calibrated_rerun/rate20_slo15` (paper Exp 1, gated sensitivity check) | `grace_lats_calibrated_rerun_A.slurm` (fcfs, sjf_prompt, plas_noguard), `_B.slurm` (plas_guard_t5, plas_guard_t10) | Llama-3.2-1B-Instruct, 1x A100-PCIe-40GB, `trace_lats_high_rate20`, max_num_seqs=8, max_num_batched_tokens=256, `--max-inflight 64`, 5 trials |
 | `qwen7b_tp2_comparison/rate8_slo40` (paper Exp 2, Table 2) | `grace_qwen7b_tp2_comparison.slurm`, run once per `CONFIG` | Qwen2.5-7B-Instruct, TP=2 on 2x A100-PCIe-40GB (PCIe, no NVLink), `trace_lats_high_rate8`, seqs=8, tok=256, `--max-inflight 64`, 5 trials |
 | `azure_multitrial/azure_*_syn` (Azure table) | `grace_multitrial_prod.slurm` | Llama-3.2-1B, 1 GPU, **max_num_seqs=128, max_num_batched_tokens=2048**, `--max-inflight 64`, 5 trials. Run 2026-09-12 with an earlier driver revision whose `latency_s` = finish − submit. Submits stayed within 73 ms of the trace schedule, so the gate never bound. Its `autellix.*` files used the `legacy` admission mode, which is not PLAS; they are not reported. |
 | `azure_{,plas_}seqs8_tok256_v2_openloop` (Azure PLAS data point) | `grace_azure{,_plas}_seqs8_tok256_v2_openloop.slurm` | Azure code-high, seqs=8, tok=256, 5 trials. PLAS with driver-default guard (T=2 s, beta=1.5). |
 | `bfcl_*seqs8_tok256_v2_openloop`, `sharegpt_*seqs8_tok256_v2_openloop` (BFCL/ShareGPT controls) | `grace_{bfcl,sharegpt}{,_plas}_seqs8_tok256_v2_openloop.slurm` | Llama-3.2-1B, 1 GPU, seqs=8, tok=256, `--max-inflight 64`, 5 trials. PLAS here uses the driver defaults (absolute guard T=2 s, ratio beta=1.5). Exp 1 PLAS sets both to 0, or sets T explicitly. |
-| `lats_nogate_rerun/rate20_slo15` (pending) | `grace_lats_nogate_A.slurm`, `_B.slurm` | Same as Exp 1, but `--max-inflight 30000` so the client gate never binds |
+| `lats_nogate_rerun/rate20_slo15` (paper Exp 1, Table 1, primary) | `grace_lats_nogate_A.slurm`, `_B.slurm` | Same setup as the gated run, but `--max-inflight 30000` so the client gate never binds. Guard thresholds T=5/10 s kept from the gated run for comparability |
 
 Reproduce a table:
 
 ```bash
-python benchmarks/ispass_analysis.py benchmarks/results/lats_calibrated_rerun/rate20_slo15
+python benchmarks/ispass_analysis.py benchmarks/results/lats_nogate_rerun/rate20_slo15
 ```
 
 ## Caveat: client admission gate
